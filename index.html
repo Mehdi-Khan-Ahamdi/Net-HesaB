@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Net HesaB | پنل مدیریت</title>
+<style>
+  :root { --bg: #0f1117; --card: #181b23; --border: #2a2f3d; --accent: #f59e0b; --text: #e5e7eb; --muted: #9ca3af; --danger: #ef4444; --ok: #10b981; }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: var(--bg); color: var(--text); margin: 0; padding: 24px; }
+  .container { max-width: 960px; margin: 0 auto; }
+  .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+  h1 { font-size: 1.5rem; margin: 0; color: var(--accent); letter-spacing: 0.5px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  input, button { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: #0f1117; color: var(--text); font-size: 0.9rem; }
+  button { background: var(--accent); color: #111; font-weight: bold; cursor: pointer; border: none; }
+  button:hover { opacity: 0.9; }
+  .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .btn-pull { background: rgba(16,185,129,0.15); color: var(--ok); padding: 5px 10px; font-size: 0.78rem; }
+  .btn-extra { background: rgba(245,158,11,0.15); color: var(--accent); padding: 5px 10px; font-size: 0.78rem; }
+  .btn-del { background: rgba(239,68,68,0.15); color: var(--danger); padding: 5px 10px; font-size: 0.78rem; }
+  .user-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .badge { padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: bold; }
+  .badge.ok { background: rgba(16,185,129,0.15); color: var(--ok); }
+  .badge.blocked { background: rgba(239,68,68,0.15); color: var(--danger); }
+  .bar-bg { background: #262a36; height: 10px; border-radius: 6px; overflow: hidden; margin: 10px 0; }
+  .bar-fill { height: 100%; background: var(--accent); transition: width 0.4s; }
+  .apps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .app-tag { background: #232734; padding: 4px 10px; border-radius: 6px; font-size: 0.82rem; color: var(--muted); }
+  .meta { font-size: 0.82rem; color: var(--muted); }
+  .err-box { color: var(--danger); font-size: 0.85rem; margin-top: 10px; display: none; }
+  .pull-status { font-size: 0.82rem; margin-top: 8px; font-weight: bold; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>Net HesaB</h1>
+    <span class="meta">مدیریت هوشمند حجم و دسترسی شبکه</span>
+  </div>
+
+  <div class="card">
+    <div class="grid">
+      <input id="name" placeholder="نام کاربر (مثلاً: علی)">
+      <input id="mac" placeholder="MAC (مثلاً: 2a:0c:78:01:4b:92)">
+      <input id="pin" placeholder="رمز اختصاصی (مثلاً: 4580)">
+      <input id="limit" type="text" inputmode="decimal" placeholder="سقف حجم (GB)">
+      <button onclick="addUser()">افزودن کاربر</button>
+    </div>
+    <div id="form-error" class="err-box"></div>
+  </div>
+
+  <div id="users-list"></div>
+</div>
+
+<script>
+const pullStates = {};
+
+function toEnDigits(str) {
+  return str
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+}
+
+function showError(msg) {
+  const box = document.getElementById('form-error');
+  box.textContent = msg;
+  box.style.display = 'block';
+}
+
+function clearError() {
+  const box = document.getElementById('form-error');
+  box.textContent = '';
+  box.style.display = 'none';
+}
+
+async function loadDashboard() {
+  try {
+    const res = await fetch('/api/dashboard');
+    const users = await res.json();
+    const container = document.getElementById('users-list');
+    container.innerHTML = users.map(u => {
+      const pct = Math.min(100, (u.used_mb / (u.limit_mb || 1)) * 100).toFixed(1);
+      const appsHtml = u.apps.length
+        ? u.apps.map(a => `<span class="app-tag">${a.name}: ${a.mb} MB</span>`).join('')
+        : `<span class="meta">هنوز گزارشی از اپلیکیشن دریافت نشده</span>`;
+      const st = pullStates[u.id];
+      const statusHtml = st ? `<div class="pull-status" style="color:${st.color}">${st.text}</div>` : '';
+      return `
+        <div class="card">
+          <div class="user-header">
+            <div>
+              <strong>${u.name}</strong>
+              <span class="meta"> | MAC: ${u.mac} | PIN: ${u.pin}</span>
+            </div>
+            <div class="actions">
+              <span class="badge ${u.blocked ? 'blocked' : 'ok'}">${u.blocked ? 'مسدود (اتمام حجم)' : 'فعال'}</span>
+              <button class="btn-extra" onclick="addExtraGb(${u.id}, '${u.name}')">+ حجم اضافه</button>
+              <button class="btn-pull" onclick="pullUser(${u.id})">گزارش لحظه‌ای</button>
+              <button class="btn-del" onclick="deleteUser(${u.id}, '${u.name}')">حذف</button>
+            </div>
+          </div>
+          <div class="meta">مصرف: <strong>${u.used_mb} MB</strong> از ${u.limit_mb} MB (${pct}%) | آخرین سینک: ${u.last_seen}</div>
+          <div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div>
+          <div class="apps">${appsHtml}</div>
+          ${statusHtml}
+        </div>`;
+    }).join('');
+  } catch (e) {
+    showError("ارتباط با سرور قطع است؛ مطمئن شوید tray.pyw در حال اجراست.");
+  }
+}
+
+async function addExtraGb(id, name) {
+  const raw = prompt(`چند گیگابایت حجم اضافه برای «${name}» ثبت شود؟ (مثلاً: 2 یا 5)`);
+  if (!raw) return;
+  const gb = parseFloat(toEnDigits(raw.trim()));
+  if (isNaN(gb) || gb <= 0) return alert("لطفاً یک عدد مثبت وارد کنید.");
+  const res = await fetch(`/api/users/${id}/add_gb`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ gb })
+  });
+  if (res.ok) {
+    pullStates[id] = { text: `+${gb} GB حجم اضافه ثبت شد`, color: "#10b981" };
+    loadDashboard();
+  }
+}
+
+async function pullUser(id) {
+  pullStates[id] = { text: "در حال ارسال درخواست به گوشی...", color: "#f59e0b" };
+  loadDashboard();
+  try {
+    const res = await fetch(`/api/users/${id}/pull`, { method: 'POST' });
+    const data = await res.json();
+    if (data.status === 'updated') {
+      pullStates[id] = { text: data.message, color: "#10b981" };
+    } else if (data.status === 'no_change') {
+      pullStates[id] = { text: data.message, color: "#9ca3af" };
+    } else {
+      pullStates[id] = { text: data.message || "خطا در دریافت گزارش", color: "#ef4444" };
+    }
+    loadDashboard();
+    setTimeout(() => { delete pullStates[id]; loadDashboard(); }, 8000);
+  } catch (e) {
+    pullStates[id] = { text: "خطا در ارتباط با سرور", color: "#ef4444" };
+    loadDashboard();
+  }
+}
+
+async function addUser() {
+  clearError();
+  const name = document.getElementById('name').value.trim();
+  const mac = toEnDigits(document.getElementById('mac').value.trim());
+  const pin = toEnDigits(document.getElementById('pin').value.trim());
+  const limit_gb = parseFloat(toEnDigits(document.getElementById('limit').value.trim()));
+
+  if (!name || !mac || !pin || isNaN(limit_gb) || limit_gb <= 0) {
+    return showError("همه فیلدها را کامل وارد کنید و برای حجم یک عدد مثبت بنویسید.");
+  }
+
+  try {
+    const res = await fetch('/api/users', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ name, mac, pin, limit_gb })
+    });
+    if (res.ok) {
+      document.querySelectorAll('input').forEach(i => i.value = '');
+      loadDashboard();
+    } else {
+      const err = await res.json();
+      showError(err.detail || "خطا در ثبت کاربر");
+    }
+  } catch (e) {
+    showError("خطا در اتصال به سرور Net HesaB");
+  }
+}
+
+async function deleteUser(id, name) {
+  if (!confirm(`کاربر «${name}» حذف شود؟`)) return;
+  await fetch(`/api/users/${id}`, { method: 'DELETE' });
+  loadDashboard();
+}
+
+loadDashboard();
+setInterval(loadDashboard, 5000);
+</script>
+</body>
+</html>
