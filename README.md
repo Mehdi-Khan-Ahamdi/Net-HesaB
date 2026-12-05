@@ -13,3 +13,8 @@
 ###  Security & Hardening Notes
 * **Credential & Transport Security:** Default credentials (`admin` / `2020`) in the repository are placeholders for local testing. While the current router module interfaces with legacy D-Link firmware over Telnet (`TCP 23`), production deployment requires migrating to **SSH / HTTPS APIs** to prevent cleartext credential sniffing.
 * **Device Binding:** User PINs are locked to a single `ANDROID_ID` upon first authentication to prevent unauthorized credential sharing across devices.
+
+## System Architecture & Enforcement Flow
+- **Telemetry Backend:** Python & FastAPI service monitoring active LAN sessions and ARP tables.
+- **Layer-2 Isolation:** Automated MAC ACL rule enforcement on the gateway router to block unauthorized devices.
+- **Mobile Client:** Native Kotlin Android application for real-time traffic auditing and access control.
